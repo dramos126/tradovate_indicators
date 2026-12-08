@@ -20,17 +20,19 @@ Module._resolveFilename = function (request, parent, ...rest) {
     return resolve.call(this, request, parent, ...rest);
 };
 
-// n one-minute bars from `start`; every third bar leans to buyers
+// n one-minute bars from `start`: price drifts in a slow wave, every third bar
+// leans to buyers, and every 50th bar has a volume spike
 function makeBars(n, start) {
     const bars = [];
     for (let i = 0; i < n; i++) {
         const t = start + i * 60000;
-        const volume = i === n - 5 ? 4000 : 1000;
+        const mid = 100 + 3 * Math.sin(i / 40);
+        const volume = i % 50 === 25 ? 4000 : 1000;
         const buys = i % 3 === 0 ? volume * 0.7 : volume * 0.45;
-        const high = 100 + (i === n - 3 ? 4 : 1);
+        const half = i % 37 === 0 ? 2 : 0.5;
         bars.push({
             timestamp: () => new Date(t),
-            open: () => 100, high: () => high, low: () => 100, close: () => 100.5,
+            open: () => mid, high: () => mid + half, low: () => mid - half, close: () => mid + 0.1,
             volume: () => volume,
             offerVolume: () => buys,
             bidVolume: () => volume - buys,
@@ -41,8 +43,10 @@ function makeBars(n, start) {
     return bars;
 }
 
-// 40 bars spanning the 18:00 New York session open (23:00 UTC in December)
-const bars = makeBars(40, Date.UTC(2026, 11, 7, 22, 40));
+// A New York day of 1-minute bars, 08:00 to 19:00 (13:00 to 00:00 UTC in
+// December): covers the London close, the 09:30-16:00 cash session and the
+// 18:00 session open.
+const bars = makeBars(660, Date.UTC(2026, 11, 7, 13, 0));
 const dir = path.join(__dirname, "..", "indicators");
 let failed = 0;
 
@@ -56,18 +60,24 @@ for (const file of fs.readdirSync(dir).filter(f => f.endsWith(".js")).sort()) {
             if (spec && "def" in spec) calc.props[key] = spec.def;
         }
         if (calc.init) calc.init();
-        let out;
+        let shown = 0, lastShown = null;
         bars.forEach((bar, i) => {
             calc.map(bar, i, bars);
-            out = calc.map(bar, i, bars);
+            const out = calc.map(bar, i, bars) || {};
+            const numbers = Object.entries(out).filter(([k]) => k !== "graphics");
+            for (const [k, v] of numbers) {
+                assert.ok(Number.isFinite(v), `bar ${i}: ${k} is a number (got ${v})`);
+            }
+            const drawings = out.graphics ? out.graphics.items.length : 0;
+            if (numbers.length || drawings) {
+                shown++;
+                lastShown = { i, numbers, drawings };
+            }
         });
-        const numbers = Object.entries(out || {}).filter(([k]) => k !== "graphics");
-        const drawings = out && out.graphics ? out.graphics.items.length : 0;
-        assert.ok(numbers.length > 0 || drawings > 0, "last bar has plotted values or drawings");
-        for (const [k, v] of numbers) assert.ok(Number.isFinite(v), `${k} is a number (got ${v})`);
-        const summary = numbers.map(([k, v]) => `${k}=${+v.toFixed(2)}`);
-        if (drawings) summary.push(`${drawings} drawing(s)`);
-        console.log(`ok    ${file}  ${summary.join(" ")}`);
+        assert.ok(shown > 0, "plotted or drew something on at least one bar");
+        const summary = lastShown.numbers.map(([k, v]) => `${k}=${+v.toFixed(2)}`);
+        if (lastShown.drawings) summary.push(`${lastShown.drawings} drawing(s)`);
+        console.log(`ok    ${file}  showed on ${shown}/${bars.length} bars; bar ${lastShown.i}: ${summary.join(" ")}`);
     } catch (err) {
         failed++;
         console.log(`FAIL  ${file}  ${err.message}`);
