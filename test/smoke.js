@@ -4,8 +4,8 @@
 // ./tools/graphics) only exist inside Tradovate, so this swaps in small
 // stand-ins from test/tools/ and feeds each indicator made-up 1-minute bars,
 // calling map() twice per bar the way a live bar is recalculated on each tick.
-// It checks that every indicator loads and returns numbers; it can't show how
-// anything looks on a chart.
+// It checks that every indicator loads and returns numbers or drawings; it
+// can't show how anything looks on a chart.
 
 const Module = require("module");
 const path = require("path");
@@ -62,9 +62,12 @@ for (const file of fs.readdirSync(dir).filter(f => f.endsWith(".js")).sort()) {
             out = calc.map(bar, i, bars);
         });
         const numbers = Object.entries(out || {}).filter(([k]) => k !== "graphics");
-        assert.ok(numbers.length > 0, "last bar has plotted values");
+        const drawings = out && out.graphics ? out.graphics.items.length : 0;
+        assert.ok(numbers.length > 0 || drawings > 0, "last bar has plotted values or drawings");
         for (const [k, v] of numbers) assert.ok(Number.isFinite(v), `${k} is a number (got ${v})`);
-        console.log(`ok    ${file}  ${numbers.map(([k, v]) => `${k}=${+v.toFixed(2)}`).join(" ")}`);
+        const summary = numbers.map(([k, v]) => `${k}=${+v.toFixed(2)}`);
+        if (drawings) summary.push(`${drawings} drawing(s)`);
+        console.log(`ok    ${file}  ${summary.join(" ")}`);
     } catch (err) {
         failed++;
         console.log(`FAIL  ${file}  ${err.message}`);

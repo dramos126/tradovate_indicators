@@ -4,6 +4,7 @@ module.exports = {
         period: (def) => ({ type: "number", def }),
         number: (def, step, min) => ({ type: "number", def, step, min }),
         bool: (def) => ({ type: "bool", def }),
+        color: (def) => ({ type: "color", def }),
         enum: (choices, def) => ({ type: "enum", choices, def })
     },
     styles: {

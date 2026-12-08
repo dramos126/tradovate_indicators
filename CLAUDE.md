@@ -20,7 +20,10 @@ The docs (tradovate.github.io/custom-indicators) leave these out:
   panel-pinned drawings in front of the bars (Volume Insight's legend).
   `zIndex: 1000` made the whole container disappear.
 - Per-bar graphics in grid space (`du(index)`, `du(value)`) wrapped in such a
-  Container did not show at all. Unwrapped, it is unconfirmed whether they show.
+  Container did not show at all. Unwrapped they do: Sessions shades each bar
+  with a `Shapes` rectangle at `du(index - 0.5)`, `du(1)` wide.
+- `fillStyle.opacity`: the docs say 0–1, but Sessions uses 1–2 for a faint
+  tint, which suggests Tradovate reads it as a percentage (0–100). Unconfirmed.
 - `textAlignment: "rightBelow"` puts the text to the right of and below its
   point, which is what you want for a top-left label.
 - The `dots` plotter draws small dots, and `lineWidth` in its style did not

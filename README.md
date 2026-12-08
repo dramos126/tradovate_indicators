@@ -7,6 +7,7 @@ indicator.
 |---|---|---|
 | Volume Insight | [`indicators/volumeInsight.js`](indicators/volumeInsight.js) | Volume bars coloured by which side was heavier (green buyers, red sellers, grey balanced), brightened when volume is unusually high, with a yellow or blue cap for effort-versus-result bars, an average-volume line, and a colour key. |
 | Cumulative Delta Line | [`indicators/cumDeltaLine.js`](indicators/cumDeltaLine.js) | Running total of buying minus selling as a line in its own panel, reset at each 18:00 New York session open. |
+| Sessions | [`indicators/sessions.js`](indicators/sessions.js) | Background shading on the price chart for the Asia session (yellow, 18:00–03:00 New York) and London session (light blue, 03:00–08:00), with an optional London extension to 11:30. Times and colours are settings; nothing is shaded on daily and larger charts. |
 
 Each file starts with a comment explaining how to read it and what its settings do.
 
