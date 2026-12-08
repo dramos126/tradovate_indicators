@@ -14,6 +14,12 @@
 //
 // VWAP is built from each bar's (high + low + close) / 3 times its volume, so
 // it is most accurate on small bars such as 1 minute.
+//
+// Standard deviation bands: dashed lines above and below the VWAP at
+// "bandMult1" (default 1), "bandMult2" (default 2) and "bandMult3" (default
+// off) standard deviations. The deviation is volume-weighted, measured over the
+// same bars as the VWAP, so the bands start together at the open and widen as
+// price spreads out during the day. Set a multiplier to 0 to hide that band.
 
 const predef = require("./tools/predef");
 
@@ -47,6 +53,13 @@ class CashSessionVWAP {
         this.baseVol = 0;
         this.barPV = 0;         // the bar currently forming
         this.barVol = 0;
+        // For the bands: volume x (price - ref) squared. Prices are measured
+        // from the session's first price (ref) so the sums stay small and exact.
+        this.ref = null;
+        this.baseDV = 0;        // volume x (price - ref), closed bars
+        this.baseDV2 = 0;       // volume x (price - ref)^2, closed bars
+        this.barDV = 0;         // the same for the bar currently forming
+        this.barDV2 = 0;
     }
 
     map(d) {
@@ -78,6 +91,11 @@ class CashSessionVWAP {
             this.baseVol = 0;
             this.barPV = 0;
             this.barVol = 0;
+            this.ref = null;
+            this.baseDV = 0;
+            this.baseDV2 = 0;
+            this.barDV = 0;
+            this.barDV2 = 0;
             // Trust it only if (a) the chart has a bar from before this one, so
             // we know nothing earlier in the session is missing, and (b) this
             // bar starts at the open (2 minutes of slack for non-time charts).
@@ -86,19 +104,54 @@ class CashSessionVWAP {
             // The previous bar has closed: commit it.
             this.basePV += this.barPV;
             this.baseVol += this.barVol;
+            this.baseDV += this.barDV;
+            this.baseDV2 += this.barDV2;
         }
 
         // The forming bar is kept separate and overwritten, never accumulated.
         const typical = (d.high() + d.low() + d.close()) / 3;
         this.barVol = d.volume();
         this.barPV = typical * this.barVol;
+        if (this.ref === null) this.ref = typical;
+        const dev = typical - this.ref;
+        this.barDV = this.barVol * dev;
+        this.barDV2 = this.barVol * dev * dev;
 
         if (!this.valid) return {};
         const vol = this.baseVol + this.barVol;
         if (!vol) return {};
 
-        return { vwap: (this.basePV + this.barPV) / vol };
+        const vwap = (this.basePV + this.barPV) / vol;
+        const out = { vwap: vwap };
+
+        // volume-weighted standard deviation of price around the VWAP
+        const meanDev = (this.baseDV + this.barDV) / vol;
+        const variance = (this.baseDV2 + this.barDV2) / vol - meanDev * meanDev;
+        const sd = Math.sqrt(Math.max(0, variance));
+        const bands = [
+            ["upper1", "lower1", num(props.bandMult1, 1)],
+            ["upper2", "lower2", num(props.bandMult2, 2)],
+            ["upper3", "lower3", num(props.bandMult3, 0)]
+        ];
+        for (const [up, down, mult] of bands) {
+            if (mult > 0) {
+                out[up] = vwap + mult * sd;
+                out[down] = vwap - mult * sd;
+            }
+        }
+        return out;
     }
+}
+
+// VWAP solid; bands dashed in the same colour, fainter the further out they are
+function bandStyles(color) {
+    const band = (opacity) => predef.styles.plot({ color: color, lineWidth: 1, lineStyle: 3, opacity: opacity });
+    return {
+        vwap: predef.styles.plot(color),
+        upper1: band(60), lower1: band(60),
+        upper2: band(40), lower2: band(40),
+        upper3: band(25), lower3: band(25)
+    };
 }
 
 module.exports = {
@@ -109,15 +162,25 @@ module.exports = {
         startHour: predef.paramSpecs.number(9, 1, 0),
         startMinute: predef.paramSpecs.number(30, 1, 0),
         endHour: predef.paramSpecs.number(16, 1, 0),
-        endMinute: predef.paramSpecs.number(0, 1, 0)
+        endMinute: predef.paramSpecs.number(0, 1, 0),
+        // standard deviation bands: how many deviations from the VWAP (0 = hide)
+        bandMult1: predef.paramSpecs.number(1, 0.5, 0),
+        bandMult2: predef.paramSpecs.number(2, 0.5, 0),
+        bandMult3: predef.paramSpecs.number(0, 0.5, 0)
     },
     plots: {
-        vwap: { title: "Cash VWAP" }
+        vwap: { title: "Cash VWAP" },
+        upper1: { title: "VWAP +1 SD" },
+        lower1: { title: "VWAP -1 SD" },
+        upper2: { title: "VWAP +2 SD" },
+        lower2: { title: "VWAP -2 SD" },
+        upper3: { title: "VWAP +3 SD" },
+        lower3: { title: "VWAP -3 SD" }
     },
     inputType: "bars",
     tags: ["Custom"],
     schemeStyles: {
-        dark: { vwap: predef.styles.plot("#FFD54F") },
-        light: { vwap: predef.styles.plot("#F57F17") }
+        dark: bandStyles("#FFD54F"),
+        light: bandStyles("#F57F17")
     }
 };
