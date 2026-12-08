@@ -144,14 +144,16 @@ class CashSessionVWAP {
     }
 }
 
-// VWAP solid; bands dashed in the same colour, fainter the further out they are
+// VWAP solid, bands dashed, all in the same colour at 30% opacity
+// (each can be changed in the indicator's Line Styles)
+const OPACITY = 30;
 function bandStyles(color) {
-    const band = (opacity) => predef.styles.plot({ color: color, lineWidth: 1, lineStyle: 3, opacity: opacity });
+    const band = predef.styles.plot({ color: color, lineWidth: 1, lineStyle: 3, opacity: OPACITY });
     return {
-        vwap: predef.styles.plot(color),
-        upper1: band(60), lower1: band(60),
-        upper2: band(40), lower2: band(40),
-        upper3: band(25), lower3: band(25)
+        vwap: predef.styles.plot({ color: color, lineWidth: 1, lineStyle: 1, opacity: OPACITY }),
+        upper1: band, lower1: band,
+        upper2: band, lower2: band,
+        upper3: band, lower3: band
     };
 }
 
