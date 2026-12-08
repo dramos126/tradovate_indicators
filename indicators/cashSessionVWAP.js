@@ -15,11 +15,12 @@
 // VWAP is built from each bar's (high + low + close) / 3 times its volume, so
 // it is most accurate on small bars such as 1 minute.
 //
-// Standard deviation bands: dashed lines above and below the VWAP at
-// "bandMult1" (default 1), "bandMult2" (default 2) and "bandMult3" (default
-// off) standard deviations. The deviation is volume-weighted, measured over the
-// same bars as the VWAP, so the bands start together at the open and widen as
-// price spreads out during the day. Set a multiplier to 0 to hide that band.
+// Standard deviation bands: up to three pairs of dashed lines above and below
+// the VWAP. Each has its own checkbox (showBand1, showBand2, showBand3) and
+// distance in standard deviations (bandMult1/2/3, default 1, 2 and 3). Bands 1
+// and 2 are on by default, band 3 off. The deviation is volume-weighted,
+// measured over the same bars as the VWAP, so the bands start together at the
+// open and widen as price spreads out during the day.
 
 const predef = require("./tools/predef");
 
@@ -129,12 +130,12 @@ class CashSessionVWAP {
         const variance = (this.baseDV2 + this.barDV2) / vol - meanDev * meanDev;
         const sd = Math.sqrt(Math.max(0, variance));
         const bands = [
-            ["upper1", "lower1", num(props.bandMult1, 1)],
-            ["upper2", "lower2", num(props.bandMult2, 2)],
-            ["upper3", "lower3", num(props.bandMult3, 0)]
+            ["upper1", "lower1", props.showBand1 !== false, num(props.bandMult1, 1)],
+            ["upper2", "lower2", props.showBand2 !== false, num(props.bandMult2, 2)],
+            ["upper3", "lower3", props.showBand3 === true, num(props.bandMult3, 3)]
         ];
-        for (const [up, down, mult] of bands) {
-            if (mult > 0) {
+        for (const [up, down, show, mult] of bands) {
+            if (show && mult > 0) {
                 out[up] = vwap + mult * sd;
                 out[down] = vwap - mult * sd;
             }
@@ -163,10 +164,13 @@ module.exports = {
         startMinute: predef.paramSpecs.number(30, 1, 0),
         endHour: predef.paramSpecs.number(16, 1, 0),
         endMinute: predef.paramSpecs.number(0, 1, 0),
-        // standard deviation bands: how many deviations from the VWAP (0 = hide)
-        bandMult1: predef.paramSpecs.number(1, 0.5, 0),
-        bandMult2: predef.paramSpecs.number(2, 0.5, 0),
-        bandMult3: predef.paramSpecs.number(0, 0.5, 0)
+        // standard deviation bands: on/off, and how many deviations from the VWAP
+        showBand1: predef.paramSpecs.bool(true),
+        bandMult1: predef.paramSpecs.number(1, 0.5, 0.5),
+        showBand2: predef.paramSpecs.bool(true),
+        bandMult2: predef.paramSpecs.number(2, 0.5, 0.5),
+        showBand3: predef.paramSpecs.bool(false),
+        bandMult3: predef.paramSpecs.number(3, 0.5, 0.5)
     },
     plots: {
         vwap: { title: "Cash VWAP" },
