@@ -46,7 +46,11 @@ function makeBars(n, start) {
 // A New York day of 1-minute bars, 08:00 to 19:00 (13:00 to 00:00 UTC in
 // December): covers the London close, the 09:30-16:00 cash session and the
 // 18:00 session open.
-const bars = makeBars(660, Date.UTC(2026, 11, 7, 13, 0));
+const DAY_START = Date.UTC(2026, 11, 7, 13, 0);
+const bars = makeBars(660, DAY_START);
+// Some indicators look at the clock (which session is current, whether the
+// live bar is about to close), so pin it to 30 seconds into the last bar.
+Date.now = () => DAY_START + 659 * 60000 + 30000;
 const dir = path.join(__dirname, "..", "indicators");
 let failed = 0;
 

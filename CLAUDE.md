@@ -37,3 +37,21 @@ The docs (tradovate.github.io/custom-indicators) leave these out:
 - `map()` is called again on every tick for the live bar, so running totals
   must keep the forming bar separate and commit it once when the next bar's
   timestamp appears (see either indicator).
+- A bar keeps whatever `graphics` it returned last. Anything drawn only on the
+  newest bar (labels, edge-to-edge lines) must be left out in the last second
+  before the bar closes, or every finished bar keeps a copy. Levels does this
+  with `liveBarOpen()` / `labelOffset()`, using `Date.now()`.
+
+Also used in the owner's working indicators (Levels):
+
+- `LineSegments` with `infiniteStart` / `infiniteEnd` draws a line across the
+  whole chart, or from the newest bar to the right edge.
+- Label text does not accept transparent colours. To fade a label, blend its
+  colour toward black (`dimmed()` in Levels).
+- `predef.styles.plot()` takes a style object (`color`, `lineWidth`,
+  `lineStyle`: 1 solid, 3 dashed, `opacity` 0–100) as well as a colour.
+  Returning `style: { plotName: { opacity } }` from `map()` overrides a
+  plot's style for that bar.
+
+The smoke test pins `Date.now()` to the last made-up bar, because Levels
+checks the clock to decide which session is current.
