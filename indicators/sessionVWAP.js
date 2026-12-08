@@ -10,13 +10,14 @@
 //
 // Standard deviation bands: up to three pairs of dashed lines above and below
 // the VWAP. Each has its own checkbox (showBand1, showBand2, showBand3) and
-// distance in standard deviations (bandMult1/2/3, default 1, 2 and 3). Bands 1
-// and 2 are on by default, band 3 off. The deviation is volume-weighted,
-// measured over the same bars as the VWAP. Because the session starts at
-// 18:00, by the 09:30 cash open the bands already reflect the whole night.
+// distance in standard deviations (bandMult1/2/3, default 1, 2 and 3). All
+// three are off by default. The deviation is volume-weighted, measured over
+// the same bars as the VWAP. Because the session starts at 18:00, by the 09:30
+// cash open the bands already reflect the whole night.
 //
-// The line and bands are light cyan at 30% opacity, to tell them apart from
-// the yellow Cash Session VWAP; both can be changed in Line Styles.
+// Look: white at 30% opacity, the VWAP solid and the bands in short dashes
+// (Cash Session VWAP's line is long dashes, so the two can be told apart).
+// All can be changed in Line Styles.
 //
 // All times are New York (Eastern) time, whatever timezone the computer or
 // chart is set to. Daylight saving is handled automatically.
@@ -129,8 +130,8 @@ class SessionVWAP {
         const variance = (this.baseDV2 + this.barDV2) / vol - meanDev * meanDev;
         const sd = Math.sqrt(Math.max(0, variance));
         const bands = [
-            ["upper1", "lower1", props.showBand1 !== false, num(props.bandMult1, 1)],
-            ["upper2", "lower2", props.showBand2 !== false, num(props.bandMult2, 2)],
+            ["upper1", "lower1", props.showBand1 === true, num(props.bandMult1, 1)],
+            ["upper2", "lower2", props.showBand2 === true, num(props.bandMult2, 2)],
             ["upper3", "lower3", props.showBand3 === true, num(props.bandMult3, 3)]
         ];
         for (const [up, down, show, mult] of bands) {
@@ -143,13 +144,15 @@ class SessionVWAP {
     }
 }
 
-// VWAP solid, bands dashed, all in the same colour at 30% opacity
+// Line styles (Tradovate's numbers): 1 solid, 3 short dashes, 4 long dashes
+const SOLID = 1, SHORT_DASH = 3, LONG_DASH = 4;
+// VWAP solid, bands in short dashes, all in the same colour at 30% opacity
 // (each can be changed in the indicator's Line Styles)
 const OPACITY = 30;
 function bandStyles(color) {
-    const band = predef.styles.plot({ color: color, lineWidth: 1, lineStyle: 3, opacity: OPACITY });
+    const band = predef.styles.plot({ color: color, lineWidth: 1, lineStyle: SHORT_DASH, opacity: OPACITY });
     return {
-        vwap: predef.styles.plot({ color: color, lineWidth: 1, lineStyle: 1, opacity: OPACITY }),
+        vwap: predef.styles.plot({ color: color, lineWidth: 1, lineStyle: SOLID, opacity: OPACITY }),
         upper1: band, lower1: band,
         upper2: band, lower2: band,
         upper3: band, lower3: band
@@ -165,9 +168,9 @@ module.exports = {
         startHour: predef.paramSpecs.number(18, 1, 0),
         startMinute: predef.paramSpecs.number(0, 1, 0),
         // standard deviation bands: on/off, and how many deviations from the VWAP
-        showBand1: predef.paramSpecs.bool(true),
+        showBand1: predef.paramSpecs.bool(false),
         bandMult1: predef.paramSpecs.number(1, 0.5, 0.5),
-        showBand2: predef.paramSpecs.bool(true),
+        showBand2: predef.paramSpecs.bool(false),
         bandMult2: predef.paramSpecs.number(2, 0.5, 0.5),
         showBand3: predef.paramSpecs.bool(false),
         bandMult3: predef.paramSpecs.number(3, 0.5, 0.5)
@@ -184,7 +187,7 @@ module.exports = {
     inputType: "bars",
     tags: ["Custom"],
     schemeStyles: {
-        dark: bandStyles("#4dd0e1"),
-        light: bandStyles("#00838f")
+        dark: bandStyles("#ffffff"),
+        light: bandStyles("#424242")
     }
 };

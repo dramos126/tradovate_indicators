@@ -50,7 +50,8 @@ Also used in the owner's working indicators (Levels):
 - Label text does not accept transparent colours. To fade a label, blend its
   colour toward black (`dimmed()` in Levels).
 - `predef.styles.plot()` takes a style object (`color`, `lineWidth`,
-  `lineStyle`: 1 solid, 3 dashed, `opacity` 0–100) as well as a colour.
+  `lineStyle`: 1 solid, 2 three-one, 3 short dashes, 4 long dashes with short
+  gaps, 5 long dashes with long gaps (DashLineStyle), `opacity` 0–100) as well as a colour.
   Returning `style: { plotName: { opacity } }` from `map()` overrides a
   plot's style for that bar.
 
