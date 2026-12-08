@@ -1,0 +1,36 @@
+# Tradovate indicators
+
+One Tradovate custom indicator per file in `indicators/`. The owner pastes each
+file whole into Tradovate's Code Explorer, so every file must stand alone: no
+shared modules of our own, only Tradovate's `./tools/predef`, `./tools/meta`
+and `./tools/graphics`. Duplicate small helpers rather than share them.
+
+After a change: `node test/smoke.js` (no install needed), and give the owner
+the full updated file to paste. Only they can see it on a real chart, so say
+what was and wasn't verified.
+
+## What Tradovate actually does (found on a live chart, Dec 2026)
+
+The docs (tradovate.github.io/custom-indicators) leave these out:
+
+- `graphics` drawings render **behind** plotter output (histograms, lines).
+  Text or a box drawn with graphics gets covered by the bars.
+- A `Container` with `transformOps: [{ tag: "ZIndex", zIndex: 1 }]`,
+  `global: true` and `origin: { cs: "frame", h: "left", v: "top" }` brings
+  panel-pinned drawings in front of the bars (Volume Insight's legend).
+  `zIndex: 1000` made the whole container disappear.
+- Per-bar graphics in grid space (`du(index)`, `du(value)`) wrapped in such a
+  Container did not show at all. Unwrapped, it is unconfirmed whether they show.
+- `textAlignment: "rightBelow"` puts the text to the right of and below its
+  point, which is what you want for a top-left label.
+- The `dots` plotter draws small dots, and `lineWidth` in its style did not
+  make them noticeably bigger. For a marker that has to be seen, use a second
+  `histogram` plotter listed **before** the main one, with a taller value: it is
+  drawn behind, so only its top shows as a coloured cap (Volume Insight's caps).
+- Each indicator gets one panel (`areaChoice`); a second panel means a
+  second indicator.
+- Bid/ask volume: `d.offerVolume()` = bought at the ask, `d.bidVolume()` =
+  sold at the bid.
+- `map()` is called again on every tick for the live bar, so running totals
+  must keep the forming bar separate and commit it once when the next bar's
+  timestamp appears (see either indicator).

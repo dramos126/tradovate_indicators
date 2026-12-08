@@ -1,0 +1,30 @@
+# Tradovate indicators
+
+Custom indicators for Tradovate charts. Each file in `indicators/` is one
+indicator.
+
+| Indicator | File | What it shows |
+|---|---|---|
+| Volume Insight | [`indicators/volumeInsight.js`](indicators/volumeInsight.js) | Volume bars coloured by which side was heavier (green buyers, red sellers, grey balanced), brightened when volume is unusually high, with a yellow or blue cap for effort-versus-result bars, an average-volume line, and a colour key. |
+| Cumulative Delta Line | [`indicators/cumDeltaLine.js`](indicators/cumDeltaLine.js) | Running total of buying minus selling as a line in its own panel, reset at each 18:00 New York session open. |
+
+Each file starts with a comment explaining how to read it and what its settings do.
+
+## Adding one to Tradovate
+
+1. In Tradovate, open **Code Explorer** and create a new indicator.
+2. Paste the whole file in and save.
+3. Add it to a chart from the indicator list (it shows under **Custom**).
+
+Use the regular Chart, not Legacy Chart: the colour key in Volume Insight
+only draws on the regular one.
+
+## Checking changes
+
+```
+node test/smoke.js
+```
+
+Loads every indicator with stand-ins for Tradovate's helper modules and runs it
+over made-up bars. It catches crashes and bad numbers, not how things look, so
+check the chart in Tradovate as well.
