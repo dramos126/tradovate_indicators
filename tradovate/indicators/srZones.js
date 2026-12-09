@@ -26,8 +26,8 @@
 // Which zones are "major"
 // - Score: 2 per swing, 1 per touch, and 2 more when a swing was the highest
 //   high (or lowest low) of the last 5 sessions. Each point fades by half
-//   every 10 sessions (halfLifeSessions), and the score halves when the zone
-//   is broken.
+//   every 10 sessions (halfLifeSessions), and the score halves each time the
+//   zone breaks (a cancelled break gives it back).
 // - A zone is shown once it has 2 swings or touches (or a 5-session high or
 //   low) and is within two average session ranges of price. The best
 //   maxPerSide (3) resistance zones and support zones are drawn; a zone
@@ -37,10 +37,17 @@
 //
 // Breaks and flips
 // - Broken: a 15-minute candle closes beyond the far side of the zone (on 30
-//   minute and 1 hour charts, the chart's own candle). The zone stays and
-//   flips: broken resistance becomes support and the other way round. A
-//   second break removes it. Untick showFlipped to hide broken zones.
-// - A zone is removed when its score fades below 1.
+//   minute and 1 hour charts, the chart's own candle). The zone flips at
+//   once: broken resistance becomes support and the other way round, its
+//   score halves and its count starts again.
+// - Failed break: for the next hour (four 15-minute candles; two on a 30
+//   minute chart, one on a 1 hour chart) the break is provisional. If one of
+//   those candles closes back at or inside the edge it broke, the break is
+//   cancelled and the zone is as it was: same side, score and count, plus any
+//   holds since. Otherwise the break stands.
+// - A zone can flip any number of times. Each break halves its score, so a
+//   zone that keeps breaking fades out; a zone is removed when its score
+//   drops below 1. Untick showFlipped to hide zones that have broken.
 // - Red is resistance, green support. A zone only changes from one to the
 //   other on a 15-minute close through it; while price is inside the zone,
 //   or past it without that close, it turns grey and keeps its letter.
@@ -52,6 +59,10 @@
 // Labels sit just right of the newest bar (labelOffset). With fewer than 5
 // sessions of history on the chart, fewer zones can form and a "short
 // history" note shows near the top of the chart.
+//
+// Fill: with fillByScore on (the default), each zone's fill opacity is its
+// score, rounded (a score of 7.4 fills at 7%), so better-defended zones look
+// more solid and weak ones fainter. Off: every zone uses fillOpacity.
 //
 // showDetails adds each zone's numbers to its label, for comparing with the
 // TradingView version: "R 1x | 26870.25-26905.00 | broke 1 | 5 turns | score
@@ -65,6 +76,22 @@
 //
 // All times are New York (Eastern) time, whatever timezone the computer or
 // chart is set to.
+//
+// Revisit later (from the trader's review of the break rules, 2026-12-09)
+// - Not done: a margin. Counting a break only when the close is some
+//   distance past the edge would delay every real break, adds a second
+//   untuned constant, and would not catch a spike that closes well past the
+//   edge. If the flicker below gets annoying, add: a close beyond the far
+//   edge by 0.25 of the zone's depth, as a fixed constant.
+// - Known cost: price sitting on a zone's edge can break and cancel every 15
+//   minutes, switching the label (say between "S" and "R 2x") with no score
+//   penalty. Accepted for a watch-list aid; the margin above is the fix.
+// - What a study on the Crossfire bar cache could settle: the share of
+//   15-minute breaks that reverse within 30, 60 or 120 minutes, at margins of
+//   0, 0.25 and 0.5 zone depth (sets the failed-break window and whether a
+//   margin is needed); and whether zones broken twice turn price less often
+//   than zones broken once at the same score (repeated flips versus
+//   removing a zone on its second break).
 
 const predef = require("./tools/predef");
 const { px, du, op } = require("./tools/graphics");
@@ -90,6 +117,7 @@ const HOUR_MS = 3600000;
 const DAY_MS = 86400000;
 const SESSION_OPEN_MS = 18 * HOUR_MS;   // the futures session opens at 18:00 New York
 const BREAK_MS = 15 * MINUTE_MS;        // candles whose closes decide breaks
+const CONFIRM_MS = HOUR_MS;             // a break is provisional for the break candles closing this long after it
 const ATR_LENGTH = 20;                  // hourly candles in the average range
 const MIN_WIDTH_PCT = 0.045;            // automatic band depth limits, % of price
 const MAX_WIDTH_PCT = 0.17;
@@ -279,7 +307,8 @@ class SRZones {
         }
 
         for (const z of this.zones) z.score = this.score(z);
-        this.zones = this.zones.filter((z) => z.breaks < 2 && z.score >= 1);
+        // faded zones go; one with a provisional break waits until it is settled
+        this.zones = this.zones.filter((z) => z.score >= 1 || z.pendLeft > 0);
         if (this.zones.length > MAX_ZONES) {
             this.zones.sort((a, b) => b.score - a.score);
             this.zones.length = MAX_ZONES;
@@ -287,12 +316,29 @@ class SRZones {
     }
 
     // A break candle (15 minutes) has closed. A close beyond the far side of a
-    // zone breaks it: the zone flips, and a second break removes it.
+    // zone breaks it: the zone flips at once, but the break stays provisional
+    // for the next hour's break candles, and a close back at or inside the
+    // edge it broke cancels it.
     checkBreaks(close) {
+        const confirmCandles = Math.max(1, Math.round(CONFIRM_MS / this.breakMs));
         for (const z of this.zones) {
-            if (z.side === "below" ? close > z.hi : close < z.lo) {
+            if (z.pendLeft > 0) {
+                const back = z.side === "above" ? close <= z.pendEdge : close >= z.pendEdge;
+                if (back) {
+                    // failed break: as it was, with any holds since
+                    z.breaks--;
+                    z.flipNo = z.pendPrevFlipNo;
+                    z.side = z.side === "above" ? "below" : "above";
+                    z.pendLeft = 0;
+                    z.score = this.score(z);
+                } else {
+                    z.pendLeft--;   // still beyond: one candle fewer to wait
+                }
+            } else if (z.side === "below" ? close > z.hi : close < z.lo) {
+                z.pendEdge = z.side === "below" ? z.hi : z.lo;
+                z.pendPrevFlipNo = z.flipNo;
+                z.pendLeft = confirmCandles;
                 z.breaks++;
-                z.was = z.side === "below" ? "R" : "S";
                 z.flipNo = this.candleNo + 1;   // the hourly candle in progress
                 z.side = z.side === "below" ? "above" : "below";
                 z.inVisit = false;
@@ -300,7 +346,6 @@ class SRZones {
                 z.score = this.score(z);
             }
         }
-        this.zones = this.zones.filter((z) => z.breaks < 2);
     }
 
     // Follow one zone through a finished hourly candle: touches. (Breaks come
@@ -364,9 +409,11 @@ class SRZones {
             w: w,
             originIdx: kind === "high" ? p.highIdx : p.lowIdx,
             side: kind === "high" ? "below" : "above",  // where price is, as far as breaks go
-            breaks: 0,
-            was: null,                                  // "R" or "S" once broken
+            breaks: 0,                                  // standing breaks, a provisional one included
             flipNo: 0,                                  // candle of the last break (0 = never broken)
+            pendLeft: 0,                                // break candles left before a provisional break stands
+            pendEdge: null,                             // the edge a provisional break crossed
+            pendPrevFlipNo: 0,                          // flipNo to restore if it is cancelled
             extreme: extreme,
             events: events,
             inVisit: false,
@@ -452,7 +499,7 @@ class SRZones {
         const maxPerSide = Math.max(0, Math.round(num(props.maxPerSide, 3)));
         const candidates = this.zones.filter((z) =>
             (swingsAndTouches(z) >= MIN_EVENTS || z.extreme) &&
-            (props.showFlipped !== false || !z.was) &&
+            (props.showFlipped !== false || z.breaks === 0) &&
             distance(z, this.prevClose) <= reach
         ).sort((a, b) => b.score - a.score);
         const picked = [];
@@ -495,8 +542,12 @@ class SRZones {
                         { x: du(z.originIdx), y: du(z.lo) }
                     ]
                 }],
-                // percent: 2 is a visible tint on a live chart; 0.08 showed nothing
-                fillStyle: { color: color, opacity: num(props.fillOpacity, 2) }
+                // percent: 2 is a visible tint on a live chart; 0.08 showed nothing.
+                // By default the zone's score, rounded, so stronger zones look more solid.
+                fillStyle: {
+                    color: color,
+                    opacity: props.fillByScore !== false ? Math.min(100, Math.max(1, Math.round(z.score))) : num(props.fillOpacity, 2)
+                }
             });
             // top and bottom edges, from the first swing to the right edge of the chart
             const edge = (price) => ({
@@ -553,7 +604,7 @@ module.exports = {
         widthPoints: predef.paramSpecs.number(0, 0.25, 0),
         // sessions for a swing or touch to count half as much
         halfLifeSessions: predef.paramSpecs.number(10, 1, 1),
-        // keep showing zones that price has broken through once
+        // keep showing zones that price has broken through
         showFlipped: predef.paramSpecs.bool(true),
         // add each zone's bottom-top, breaks, turns and score to its label,
         // and the number of sessions loaded near the top of the chart
@@ -561,6 +612,8 @@ module.exports = {
         resistanceColor: predef.paramSpecs.color("#ef5350"),
         supportColor: predef.paramSpecs.color("#66bb6a"),
         inPlayColor: predef.paramSpecs.color("#90a4ae"),
+        // fill strength = each zone's score, rounded (percent); off: fillOpacity for all
+        fillByScore: predef.paramSpecs.bool(true),
         // fill and edge strength, percent
         fillOpacity: predef.paramSpecs.number(2, 1, 0),
         edgeOpacity: predef.paramSpecs.number(5, 5, 0),
