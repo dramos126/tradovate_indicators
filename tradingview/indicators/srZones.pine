@@ -29,8 +29,8 @@
 // Which zones are "major"
 // - Score: 2 per swing, 1 per touch, and 2 more when a swing was the highest
 //   high (or lowest low) of the last 5 sessions. Each point fades by half
-//   every 10 sessions ("Half-life"), and the score halves when the zone is
-//   broken.
+//   every 10 sessions ("Half-life"), and the score halves each time the zone
+//   breaks (a cancelled break gives it back).
 // - A zone is shown once it has 2 swings or touches (or a 5-session high or
 //   low) and is within two average session ranges of the last hourly close.
 //   The best 3 resistance and 3 support zones are drawn ("Zones per side");
@@ -38,11 +38,18 @@
 //
 // Breaks and flips
 // - Broken: a 15-minute candle closes beyond the far side of the zone (on 30
-//   minute and 1 hour charts, the chart's own candle). The zone stays and
-//   flips: broken resistance becomes support and the other way round. A
-//   second break removes it. Untick "Show flipped zones" to hide broken
-//   zones.
-// - A zone is removed when its score fades below 1.
+//   minute and 1 hour charts, the chart's own candle). The zone flips at
+//   once: broken resistance becomes support and the other way round, its
+//   score halves and its count starts again.
+// - Failed break: for the next hour (four 15-minute candles; two on a 30
+//   minute chart, one on a 1 hour chart) the break is provisional. If one of
+//   those candles closes back at or inside the edge it broke, the break is
+//   cancelled and the zone is as it was: same side, score and count, plus any
+//   holds since. Otherwise the break stands.
+// - A zone can flip any number of times. Each break halves its score, so a
+//   zone that keeps breaking fades out; a zone is removed when its score
+//   drops below 1. Untick "Show flipped zones" to hide zones that have
+//   broken.
 // - Red is resistance, green support. A zone only changes from one to the
 //   other on a 15-minute close through it; while price is inside the zone,
 //   or past it without that close, it turns grey and keeps its letter.
@@ -57,10 +64,31 @@
 // Tradovate version shows the same with its showDetails setting, so the two
 // can be compared zone by zone.
 //
+// Fill: with "Fill opacity from zone score" on (the default), each zone's
+// fill opacity is its score, rounded (a score of 7.4 fills at 7%), so
+// better-defended zones look more solid and weak ones fainter. Off: every
+// zone uses "Fill opacity %".
+//
 // Zones depend on how much history the chart has loaded: about 3 weeks is
 // needed. With fewer than 5 sessions loaded, a "short history" note shows in
 // the top right corner. Sessions follow the symbol's trading day (from 18:00
 // New York for CME futures).
+//
+// Revisit later (from the trader's review of the break rules, 2026-12-09)
+// - Not done: a margin. Counting a break only when the close is some
+//   distance past the edge would delay every real break, adds a second
+//   untuned constant, and would not catch a spike that closes well past the
+//   edge. If the flicker below gets annoying, add: a close beyond the far
+//   edge by 0.25 of the zone's depth, as a fixed constant.
+// - Known cost: price sitting on a zone's edge can break and cancel every 15
+//   minutes, switching the label (say between "S" and "R 2x") with no score
+//   penalty. Accepted for a watch-list aid; the margin above is the fix.
+// - What a study on the Crossfire bar cache could settle: the share of
+//   15-minute breaks that reverse within 30, 60 or 120 minutes, at margins of
+//   0, 0.25 and 0.5 zone depth (sets the failed-break window and whether a
+//   margin is needed); and whether zones broken twice turn price less often
+//   than zones broken once at the same score (repeated flips versus
+//   removing a zone on its second break).
 
 indicator("S/R Zones", overlay = true, max_boxes_count = 50, max_labels_count = 50)
 
@@ -74,6 +102,7 @@ bool  showFlipped   = input.bool(true, "Show flipped zones", group = "Zones")
 color resColor      = input.color(#ef5350, "Resistance", group = "Look")
 color supColor      = input.color(#66bb6a, "Support", group = "Look")
 color testColor     = input.color(#90a4ae, "Price in or past the zone", group = "Look")
+bool  fillByScore   = input.bool(true, "Fill opacity from zone score", group = "Look", tooltip = "Each zone's fill opacity is its score, rounded, so stronger zones look more solid. Off: Fill opacity % for every zone.")
 int   fillOpacity   = input.int(8, "Fill opacity %", minval = 0, maxval = 100, group = "Look")
 int   edgeOpacity   = input.int(25, "Edge opacity %", minval = 0, maxval = 100, group = "Look")
 int   labelOpacity  = input.int(70, "Label opacity %", minval = 0, maxval = 100, group = "Look")
@@ -108,6 +137,8 @@ string sessionTf  = timeframe.isintraday ? "D" : timeframe.period
 // candles whose closes decide breaks: 15 minutes, or the chart's own bars when longer
 string breakTf    = chartSec <= 900 ? "15" : timeframe.period
 int    strength   = chartSec <= 900 ? pivotStrength : math.max(1, pivotStrength - 1)
+// a break is provisional for the break candles closing within the next hour
+int    confirmCandles = math.max(1, math.round(3600 / math.max(900, chartSec)))
 // called on every bar, as timeframe.change() needs
 bool   newCandle  = timeframe.change(candleTf)
 bool   newSession = timeframe.change(sessionTf)
@@ -154,6 +185,9 @@ type Zone
     bool  credited
     int   clearCount // candles in a row clear of the zone
     float score
+    int   pendLeft       = 0   // break candles left before a provisional break stands
+    float pendEdge       = na  // the edge a provisional break crossed
+    int   pendPrevFlipNo = 0   // flipNo to restore if it is cancelled
 
 // Running state. Functions can't reassign global variables, so they change
 // the fields of this object instead.
@@ -198,20 +232,32 @@ zoneScore(State st, Zone z) =>
     s * math.pow(0.5, z.breaks)
 
 // A break candle (15 minutes) has closed. A close beyond the far side of a
-// zone breaks it: the zone flips, and a second break removes it.
+// zone breaks it: the zone flips at once, but the break stays provisional for
+// the next hour's break candles, and a close back at or inside the edge it
+// broke cancels it.
 checkBreaks(State st, float cl) =>
-    if st.zones.size() > 0
-        for i = st.zones.size() - 1 to 0
-            Zone z = st.zones.get(i)
-            if z.side == 1 ? cl > z.hi : cl < z.lo
-                z.breaks := z.breaks + 1
-                z.flipNo := st.candleNo + 1   // the hourly candle in progress
+    for z in st.zones
+        if z.pendLeft > 0
+            bool back = z.side == -1 ? cl <= z.pendEdge : cl >= z.pendEdge
+            if back
+                // failed break: as it was, with any holds since
+                z.breaks := z.breaks - 1
+                z.flipNo := z.pendPrevFlipNo
                 z.side := -z.side
-                z.inVisit := false
-                z.clearCount := 0
+                z.pendLeft := 0
                 z.score := zoneScore(st, z)
-                if z.breaks >= 2
-                    st.zones.remove(i)
+            else
+                z.pendLeft := z.pendLeft - 1   // still beyond: one candle fewer to wait
+        else if z.side == 1 ? cl > z.hi : cl < z.lo
+            z.pendEdge := z.side == 1 ? z.hi : z.lo
+            z.pendPrevFlipNo := z.flipNo
+            z.pendLeft := confirmCandles
+            z.breaks := z.breaks + 1
+            z.flipNo := st.candleNo + 1   // the hourly candle in progress
+            z.side := -z.side
+            z.inVisit := false
+            z.clearCount := 0
+            z.score := zoneScore(st, z)
     true
 
 // Follow one zone through a finished hourly candle: touches. (Breaks come
@@ -335,12 +381,13 @@ finishCandle(State st, Candle c) =>
         if isLow
             addSwing(st, p, false)
 
-    // rescore; drop broken-twice and faded zones, then the weakest beyond MAX_ZONES
+    // rescore; drop faded zones (one with a provisional break waits until it
+    // is settled), then the weakest beyond MAX_ZONES
     if st.zones.size() > 0
         for i = st.zones.size() - 1 to 0
             Zone zz = st.zones.get(i)
             zz.score := zoneScore(st, zz)
-            if zz.breaks >= 2 or zz.score < 1
+            if zz.score < 1 and zz.pendLeft == 0
                 st.zones.remove(i)
     while st.zones.size() > MAX_ZONES
         int worst = 0
@@ -443,7 +490,9 @@ if barstate.islast
             int held = heldSinceFlip(z)
             // hover text: the same numbers the Tradovate version's showDetails adds to its label
             string tip = "Bottom-top: " + str.tostring(z.lo, "#.00") + "-" + str.tostring(z.hi, "#.00") + "\nBroken: " + str.tostring(z.breaks) + "\nTurns in total: " + str.tostring(swingsAndTouches(z)) + " (" + str.tostring(held) + " since the last flip)" + "\nScore: " + str.tostring(z.score, "#.00") + "\nSessions loaded: " + str.tostring(st.sessionsSeen)
-            zoneBoxes.push(box.new(z.originTime, z.hi, time, z.lo, xloc = xloc.bar_time, border_color = color.new(col, 100 - edgeOpacity), border_width = 1, extend = extend.right, bgcolor = color.new(col, 100 - fillOpacity)))
+            // fill: the zone's score, rounded, so stronger zones look more solid
+            int fill = fillByScore ? math.min(100, math.max(1, math.round(z.score))) : fillOpacity
+            zoneBoxes.push(box.new(z.originTime, z.hi, time, z.lo, xloc = xloc.bar_time, border_color = color.new(col, 100 - edgeOpacity), border_width = 1, extend = extend.right, bgcolor = color.new(col, 100 - fill)))
             zoneLabels.push(label.new(bar_index + labelOffset, (z.lo + z.hi) / 2, held > 0 ? letter + " " + str.tostring(held) + "x" : letter, color = color(na), style = label.style_label_left, textcolor = color.new(col, 100 - labelOpacity), size = size.small, tooltip = tip))
 
     string noteText = enabled and st.sessionsSeen < SHORT_HISTORY_SESSIONS ? "S/R zones: short history (" + str.tostring(math.max(1, st.sessionsSeen)) + "d)" : ""
