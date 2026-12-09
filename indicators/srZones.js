@@ -54,7 +54,9 @@
 // history" note shows near the top of the chart.
 //
 // Zones depend on how much history the chart has loaded, so two charts with
-// different history can show different zones. All times are New York
+// different history can show different zones. Load about 3 weeks: at least
+// 5,000 bars on a 5-minute chart (2,000 is about a week), 2,000 on a
+// 15-minute chart. All times are New York
 // (Eastern) time, whatever timezone the computer or chart is set to.
 
 const predef = require("./tools/predef");

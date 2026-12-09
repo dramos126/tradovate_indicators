@@ -24,6 +24,12 @@ Each file starts with a comment explaining how to read it and what its settings 
 Use the regular Chart, not Legacy Chart: the colour key in Volume Insight
 only draws on the regular one.
 
+**S/R Zones needs about 3 weeks of history on the chart.** Set the number of
+bars the chart loads to suit the timeframe: on a 5-minute chart that is at
+least 5,000 bars (2,000 bars is only about a week of MNQ), while 15-minute
+charts are fine at 2,000. A 1-minute chart can't load that much, so it shows
+fewer zones and a "short history" note.
+
 ## Checking changes
 
 ```
