@@ -37,18 +37,21 @@
 //
 // Breaks and flips
 // - Broken: an hourly candle closes beyond the far side of the zone, so a
-//   break can take up to an hour to show. The zone stays and its label says
-//   what it was: "S 3x (was R)". A second break removes it. Untick
-//   showFlipped to hide broken zones.
+//   break can take up to an hour to show. The zone stays and flips: broken
+//   resistance becomes support and the other way round. A second break
+//   removes it. Untick showFlipped to hide broken zones.
 // - A zone is removed when its score fades below 1.
 // - Red is resistance, green support. A zone only changes from one to the
 //   other on an hourly close through it; while price is inside the zone, or
 //   past it without that close, it turns grey and keeps its letter.
 //
-// Labels read "R 4x": resistance, 4 swings and touches. They sit just right
-// of the newest bar (labelOffset). With fewer than 5 sessions of history on
-// the chart, fewer zones can form and a "short history" note shows near the
-// top of the chart.
+// Labels read "R 4x": resistance that has held 4 times (swings and touches).
+// The count starts again when a zone flips: a zone that has just flipped
+// reads plain "S" until price comes back to it and turns, then "S 1x". The
+// turns from before the flip still count toward how highly the zone ranks.
+// Labels sit just right of the newest bar (labelOffset). With fewer than 5
+// sessions of history on the chart, fewer zones can form and a "short
+// history" note shows near the top of the chart.
 //
 // Zones depend on how much history the chart has loaded, so two charts with
 // different history can show different zones. All times are New York
@@ -173,6 +176,8 @@ const sessionKey = (local) => Math.floor((local + DAY_MS - SESSION_OPEN_MS) / DA
 const overlaps = (z, c) => c.high >= z.lo && c.low <= z.hi;
 const distance = (z, price) => price > z.hi ? price - z.hi : price < z.lo ? z.lo - price : 0;
 const swingsAndTouches = (z) => z.events.filter((e) => e.kind !== "extreme").length;
+// the label's count: times the zone held in its current role, since its last flip
+const heldSinceFlip = (z) => z.events.filter((e) => e.kind !== "extreme" && e.no > z.flipNo).length;
 
 class SRZones {
     init() {
@@ -271,6 +276,7 @@ class SRZones {
         if (z.side === "below" ? c.close > z.hi : c.close < z.lo) {
             z.breaks++;
             z.was = z.side === "below" ? "R" : "S";
+            z.flipNo = c.no;
             z.side = z.side === "below" ? "above" : "below";
             z.inVisit = false;
             z.clear = overlaps(z, c) ? 0 : 1;
@@ -288,7 +294,7 @@ class SRZones {
         // clear of the zone, on the side price came from (the other side would
         // have been a break): a visit that ends here is a touch
         if (z.inVisit) {
-            if (!z.credited) z.events.push({ kind: "touch", pts: TOUCH_POINTS, sess: c.sess, start: z.visitStart, end: c.no });
+            if (!z.credited) z.events.push({ kind: "touch", pts: TOUCH_POINTS, sess: c.sess, no: c.no, start: z.visitStart, end: c.no });
             z.inVisit = false;
         }
         z.clear++;
@@ -305,8 +311,9 @@ class SRZones {
             if (Math.max(z.hi, price) - Math.min(z.lo, price) > MAX_DEPTH_BANDS * z.w) continue;
             if (!best || dist < distance(best, price)) best = z;
         }
-        const events = [{ kind: "swing", pts: SWING_POINTS, sess: p.sess }];
-        if (extreme) events.push({ kind: "extreme", pts: EXTREME_POINTS, sess: p.sess });
+        // "no": the candle the turn happened in, to tell turns before a flip from turns after
+        const events = [{ kind: "swing", pts: SWING_POINTS, sess: p.sess, no: p.no }];
+        if (extreme) events.push({ kind: "extreme", pts: EXTREME_POINTS, sess: p.sess, no: p.no });
 
         if (best) {
             best.lo = Math.min(best.lo, price);
@@ -334,6 +341,7 @@ class SRZones {
             side: kind === "high" ? "below" : "above",  // where price is, as far as breaks go
             breaks: 0,
             was: null,                                  // "R" or "S" once broken
+            flipNo: 0,                                  // candle of the last break (0 = never broken)
             extreme: extreme,
             events: events,
             inVisit: false,
@@ -435,7 +443,7 @@ class SRZones {
             const testing = letter === "R" ? close >= z.lo : close <= z.hi;
             const fallback = testing ? "#90a4ae" : letter === "R" ? "#ef5350" : "#66bb6a";
             const color = (testing ? props.inPlayColor : letter === "R" ? props.resistanceColor : props.supportColor) || fallback;
-            const was = z.was && z.was !== letter ? " (was " + z.was + ")" : "";
+            const held = heldSinceFlip(z);
             items.push({
                 tag: "Shapes",
                 key: "zone" + z.id,
@@ -469,7 +477,7 @@ class SRZones {
                 tag: "Text",
                 key: "zoneLabel" + z.id,
                 point: { x: op(du(idx), "+", px(offset)), y: du((z.lo + z.hi) / 2) },
-                text: letter + " " + swingsAndTouches(z) + "x" + was,
+                text: held ? letter + " " + held + "x" : letter,
                 style: { fontSize: size, fontWeight: "bold", fill: dimmed(color, num(props.labelOpacity, 50), fallback) },
                 textAlignment: "rightMiddle"
             });
