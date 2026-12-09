@@ -9,6 +9,12 @@ After a change: `node test/smoke.js` (no install needed), and give the owner
 the full updated file to paste. Only they can see it on a real chart, so say
 what was and wasn't verified.
 
+The repo is public. Commit with the owner's GitHub no-reply address, never a
+personal one: `git -c user.email=31302537+dramos126@users.noreply.github.com
+commit ...` (the checkout's own git config may still hold a personal address,
+and can't be changed from a chat). `main` is protected by a ruleset that the
+owner bypasses; Outpost's push lands on `main` through that bypass.
+
 ## What Tradovate actually does (found on a live chart, Dec 2026)
 
 The docs (tradovate.github.io/custom-indicators) leave these out:
