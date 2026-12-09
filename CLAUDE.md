@@ -29,8 +29,16 @@ The docs (tradovate.github.io/custom-indicators) leave these out:
   Container did not show at all. Unwrapped they do: Sessions shades each bar
   with a `Shapes` rectangle at `du(index - 0.5)`, `du(1)` wide.
 - `fillStyle.opacity`: the docs say 0–1, and 0.85 does render as an almost
-  solid box (Volume Insight's legend). Yet Sessions uses 1–2 for a faint tint,
-  so values above 1 seem to be read as percentages. Use 0–1 for fills.
+  solid box (Volume Insight's legend, inside a Container). Outside a
+  Container it reads as a percentage: S/R Zones' price bands showed nothing at
+  0.08 and a faint visible tint at 2, like Sessions' 1–2. For shading on the
+  price chart, use percent values of 1 and up.
+- A `Shapes` `Polygon` with corners at `du(index)` / `du(price)`, and
+  `op(du(index), "+", px(5000))` to reach the right edge, draws a price band
+  (S/R Zones). Its corners are exact, unlike `Rectangle`, whose anchor point
+  and du-height direction are undocumented.
+- Label text did not show "×" (U+00D7): "R ×2" came out as "R 2". Keep label
+  text to plain ASCII.
 - `textAlignment: "rightBelow"` puts the text to the right of and below its
   point, which is what you want for a top-left label.
 - The `dots` plotter draws small dots, and `lineWidth` in its style did not
