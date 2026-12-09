@@ -53,6 +53,11 @@
 // sessions of history on the chart, fewer zones can form and a "short
 // history" note shows near the top of the chart.
 //
+// showDetails adds each zone's numbers to its label, for comparing with the
+// TradingView version: "R 1x | 26870.25-26905.00 | broke 1 | 5 turns | score
+// 2.40" (bottom-top, times broken, swings and touches in total, score). The
+// number of sessions loaded then shows near the top of the chart.
+//
 // Zones depend on how much history the chart has loaded, so two charts with
 // different history can show different zones. Load about 3 weeks: at least
 // 5,000 bars on a 5-minute chart (2,000 is about a week), 2,000 on a
@@ -448,6 +453,12 @@ class SRZones {
             const fallback = testing ? "#90a4ae" : letter === "R" ? "#ef5350" : "#66bb6a";
             const color = (testing ? props.inPlayColor : letter === "R" ? props.resistanceColor : props.supportColor) || fallback;
             const held = heldSinceFlip(z);
+            let text = held ? letter + " " + held + "x" : letter;
+            if (props.showDetails === true) {
+                // plain ASCII only: label text did not show the multiplication sign
+                text += " | " + z.lo.toFixed(2) + "-" + z.hi.toFixed(2) + " | broke " + z.breaks +
+                    " | " + swingsAndTouches(z) + " turns | score " + z.score.toFixed(2);
+            }
             items.push({
                 tag: "Shapes",
                 key: "zone" + z.id,
@@ -481,18 +492,20 @@ class SRZones {
                 tag: "Text",
                 key: "zoneLabel" + z.id,
                 point: { x: op(du(idx), "+", px(offset)), y: du((z.lo + z.hi) / 2) },
-                text: held ? letter + " " + held + "x" : letter,
+                text: text,
                 style: { fontSize: size, fontWeight: "bold", fill: dimmed(color, num(props.labelOpacity, 50), fallback) },
                 textAlignment: "rightMiddle"
             });
         }
 
-        if (this.sessionsSeen < SHORT_HISTORY_SESSIONS) {
+        const short = this.sessionsSeen < SHORT_HISTORY_SESSIONS;
+        if (short || props.showDetails === true) {
+            const n = Math.max(1, this.sessionsSeen);
             items.push({
                 tag: "Text",
                 key: "zoneShortHistory",
                 point: { x: op(du(idx), "+", px(offset)), y: px(40) },
-                text: "S/R zones: short history (" + Math.max(1, this.sessionsSeen) + "d)",
+                text: short ? "S/R zones: short history (" + n + "d)" : "S/R zones: " + n + " sessions loaded",
                 style: { fontSize: size, fill: dimmed("#bdbdbd", num(props.labelOpacity, 50), "#bdbdbd") },
                 textAlignment: "rightMiddle"
             });
@@ -518,6 +531,9 @@ module.exports = {
         halfLifeSessions: predef.paramSpecs.number(10, 1, 1),
         // keep showing zones that price has broken through once
         showFlipped: predef.paramSpecs.bool(true),
+        // add each zone's bottom-top, breaks, turns and score to its label,
+        // and the number of sessions loaded near the top of the chart
+        showDetails: predef.paramSpecs.bool(false),
         resistanceColor: predef.paramSpecs.color("#ef5350"),
         supportColor: predef.paramSpecs.color("#66bb6a"),
         inPlayColor: predef.paramSpecs.color("#90a4ae"),
