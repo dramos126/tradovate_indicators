@@ -21,3 +21,7 @@ Things to keep in mind when writing Pine:
 - A `for i = a to b` loop counts down when `a > b`. Guard loops over an array
   that may be empty, or that may hold a single element.
 - Call `timeframe.change()` at global scope on every bar, not inside an `if`.
+- Place drawings that start far back with `xloc = xloc.bar_time` and a stored
+  bar `time`, not a stored `bar_index`. A box whose left edge was a
+  `bar_index` 3,822 bars back failed on a live chart with "requested
+  historical offset is beyond the historical buffer's limit (3821)".

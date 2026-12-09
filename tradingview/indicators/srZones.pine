@@ -95,7 +95,6 @@ const int   RANGE_SESSIONS         = 10      // finished sessions in the average
 const int   SHORT_HISTORY_SESSIONS = 5
 const int   MAX_ZONES              = 40      // zones remembered; the weakest go first
 const int   KEEP_SESSIONS          = 40      // finished sessions remembered
-const int   MAX_BARS_BACK_DRAW     = 4999    // how far back a box may start
 const int   KIND_SWING             = 0
 const int   KIND_TOUCH             = 1
 const int   KIND_EXTREME           = 2
@@ -115,8 +114,8 @@ type Candle
     float hi
     float lo
     float cl
-    int   hiIdx      // bar_index of the candle's high / low
-    int   loIdx
+    int   hiTime     // time of the bar with the candle's high / low
+    int   loTime
     int   sess       // session number
     int   no         // finished candles so far, set when the candle finishes
 
@@ -138,7 +137,9 @@ type Zone
     float lo
     float hi
     float w
-    int   originIdx  // bar_index of the first swing
+    // time of the first swing's bar. Boxes are placed by time: placed by
+    // bar_index thousands of bars back, they hit TradingView's history limit.
+    int   originTime
     int   side       // 1: price below the zone (resistance), -1: above it (support)
     int   breaks
     int   flipNo     // candle of the last break (0 = never broken)
@@ -264,7 +265,7 @@ addSwing(State st, Candle p, bool isHigh) =>
             best.extreme := true
     else
         float w = widthPoints > 0 ? widthPoints : math.max(price * MIN_WIDTH_PCT / 100, math.min(price * MAX_WIDTH_PCT / 100, widthAtr * st.atr))
-        Zone nz = Zone.new(id = st.nextId, lo = isHigh ? price - w : price, hi = isHigh ? price : price + w, w = w, originIdx = isHigh ? p.hiIdx : p.loIdx, side = isHigh ? 1 : -1, breaks = 0, flipNo = 0, extreme = extreme, events = evs, inVisit = false, visitStart = 0, credited = false, clearCount = 0, score = 0.0)
+        Zone nz = Zone.new(id = st.nextId, lo = isHigh ? price - w : price, hi = isHigh ? price : price + w, w = w, originTime = isHigh ? p.hiTime : p.loTime, side = isHigh ? 1 : -1, breaks = 0, flipNo = 0, extreme = extreme, events = evs, inVisit = false, visitStart = 0, credited = false, clearCount = 0, score = 0.0)
         st.nextId := st.nextId + 1
         // the candles since the swing: how many of the latest stayed clear of the zone
         int n = st.candles.size()
@@ -349,14 +350,14 @@ if enabled
         finishCandle(st, cur)
         cur := na
     if na(cur)
-        cur := Candle.new(high, low, close, bar_index, bar_index, barSess, 0)
+        cur := Candle.new(high, low, close, time, time, barSess, 0)
     else
         if high > cur.hi
             cur.hi := high
-            cur.hiIdx := bar_index
+            cur.hiTime := time
         if low < cur.lo
             cur.lo := low
-            cur.loIdx := bar_index
+            cur.loTime := time
         cur.cl := close
 
 // ---------------- draw on the last bar ----------------
@@ -420,10 +421,9 @@ if barstate.islast
             bool testing = z.side == 1 ? close >= z.lo : close <= z.hi
             color col = testing ? testColor : z.side == 1 ? resColor : supColor
             int held = heldSinceFlip(z)
-            int left = math.max(z.originIdx, bar_index - MAX_BARS_BACK_DRAW)
             // hover text: the same numbers the Tradovate version's showDetails adds to its label
             string tip = "Bottom-top: " + str.tostring(z.lo, "#.00") + "-" + str.tostring(z.hi, "#.00") + "\nBroken: " + str.tostring(z.breaks) + "\nTurns in total: " + str.tostring(swingsAndTouches(z)) + " (" + str.tostring(held) + " since the last flip)" + "\nScore: " + str.tostring(z.score, "#.00") + "\nSessions loaded: " + str.tostring(st.sessionsSeen)
-            zoneBoxes.push(box.new(left, z.hi, bar_index, z.lo, border_color = color.new(col, 100 - edgeOpacity), border_width = 1, extend = extend.right, bgcolor = color.new(col, 100 - fillOpacity)))
+            zoneBoxes.push(box.new(z.originTime, z.hi, time, z.lo, xloc = xloc.bar_time, border_color = color.new(col, 100 - edgeOpacity), border_width = 1, extend = extend.right, bgcolor = color.new(col, 100 - fillOpacity)))
             zoneLabels.push(label.new(bar_index + labelOffset, (z.lo + z.hi) / 2, held > 0 ? letter + " " + str.tostring(held) + "x" : letter, color = color(na), style = label.style_label_left, textcolor = color.new(col, 100 - labelOpacity), size = size.small, tooltip = tip))
 
     string noteText = enabled and st.sessionsSeen < SHORT_HISTORY_SESSIONS ? "S/R zones: short history (" + str.tostring(math.max(1, st.sessionsSeen)) + "d)" : ""
