@@ -1,4 +1,4 @@
-// Smoke test for the indicators, run with: node test/smoke.js
+// Smoke test for the Tradovate indicators, run with: node tradovate/test/smoke.js
 //
 // Tradovate's own helper modules (./tools/predef, ./tools/meta,
 // ./tools/graphics) only exist inside Tradovate, so this swaps in small
