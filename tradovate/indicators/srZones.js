@@ -32,18 +32,18 @@
 //   low) and is within two average session ranges of price. The best
 //   maxPerSide (3) resistance zones and support zones are drawn; a zone
 //   overlapping a better one is skipped. Resistance or support here goes by
-//   hourly closes, so the zones shown only change when an hourly candle
+//   closes, so the zones shown only change when a 15-minute or hourly candle
 //   closes, not with every tick.
 //
 // Breaks and flips
-// - Broken: an hourly candle closes beyond the far side of the zone, so a
-//   break can take up to an hour to show. The zone stays and flips: broken
-//   resistance becomes support and the other way round. A second break
-//   removes it. Untick showFlipped to hide broken zones.
+// - Broken: a 15-minute candle closes beyond the far side of the zone (on 30
+//   minute and 1 hour charts, the chart's own candle). The zone stays and
+//   flips: broken resistance becomes support and the other way round. A
+//   second break removes it. Untick showFlipped to hide broken zones.
 // - A zone is removed when its score fades below 1.
 // - Red is resistance, green support. A zone only changes from one to the
-//   other on an hourly close through it; while price is inside the zone, or
-//   past it without that close, it turns grey and keeps its letter.
+//   other on a 15-minute close through it; while price is inside the zone,
+//   or past it without that close, it turns grey and keeps its letter.
 //
 // Labels read "R 4x": resistance that has held 4 times (swings and touches).
 // The count starts again when a zone flips: a zone that has just flipped
@@ -89,6 +89,7 @@ const MINUTE_MS = 60000;
 const HOUR_MS = 3600000;
 const DAY_MS = 86400000;
 const SESSION_OPEN_MS = 18 * HOUR_MS;   // the futures session opens at 18:00 New York
+const BREAK_MS = 15 * MINUTE_MS;        // candles whose closes decide breaks
 const ATR_LENGTH = 20;                  // hourly candles in the average range
 const MIN_WIDTH_PCT = 0.045;            // automatic band depth limits, % of price
 const MAX_WIDTH_PCT = 0.17;
@@ -178,6 +179,10 @@ function candleLength(barDur) {
     return null;
 }
 
+// Length of the candles whose closes decide breaks: 15 minutes, or the
+// chart's own bars when they are longer
+const breakLength = (barDur) => barDur === null ? null : Math.max(BREAK_MS, barDur);
+
 // which candle an instant falls in (candles are counted from an 18:00 New York start)
 const candleKey = (ms, len) => Math.floor((nyLocalMs(ms) - SESSION_OPEN_MS) / len);
 // which futures session (18:00 to 17:00 New York) a New York wall-clock time falls in
@@ -193,13 +198,15 @@ class SRZones {
         this.barMs = null;      // timestamp of the bar being processed
         this.barDur = null;     // shortest gap seen between bars = the bar length (ms)
         this.pend = null;       // the forming bar, added to its candle once the next bar starts
-        this.reset(null);
+        this.reset(null, null);
     }
 
-    // Forget every candle and zone. Also used when the candle length changes,
+    // Forget every candle and zone. Also used when a candle length changes,
     // which only happens while the bar length is still being worked out.
-    reset(candleMs) {
+    reset(candleMs, breakMs) {
         this.candleMs = candleMs;
+        this.breakMs = breakMs;
+        this.lastBar = null;    // break candle and close of the latest closed bar
         this.candle = null;     // the candle being built from closed bars
         this.candles = [];      // the latest finished candles, enough to spot a swing
         this.candleNo = 0;      // finished candles so far
@@ -279,18 +286,26 @@ class SRZones {
         }
     }
 
-    // Follow one zone through a finished candle: breaks and touches
-    track(z, c) {
-        // broken: a close beyond the far side of the zone
-        if (z.side === "below" ? c.close > z.hi : c.close < z.lo) {
-            z.breaks++;
-            z.was = z.side === "below" ? "R" : "S";
-            z.flipNo = c.no;
-            z.side = z.side === "below" ? "above" : "below";
-            z.inVisit = false;
-            z.clear = overlaps(z, c) ? 0 : 1;
-            return;
+    // A break candle (15 minutes) has closed. A close beyond the far side of a
+    // zone breaks it: the zone flips, and a second break removes it.
+    checkBreaks(close) {
+        for (const z of this.zones) {
+            if (z.side === "below" ? close > z.hi : close < z.lo) {
+                z.breaks++;
+                z.was = z.side === "below" ? "R" : "S";
+                z.flipNo = this.candleNo + 1;   // the hourly candle in progress
+                z.side = z.side === "below" ? "above" : "below";
+                z.inVisit = false;
+                z.clear = 0;
+                z.score = this.score(z);
+            }
         }
+        this.zones = this.zones.filter((z) => z.breaks < 2);
+    }
+
+    // Follow one zone through a finished hourly candle: touches. (Breaks come
+    // from the shorter break candles, which have all been checked by now.)
+    track(z, c) {
         if (overlaps(z, c)) {
             if (!z.inVisit && z.clear >= CLEAR_CANDLES) {
                 z.inVisit = true;
@@ -300,8 +315,9 @@ class SRZones {
             z.clear = 0;
             return;
         }
-        // clear of the zone, on the side price came from (the other side would
-        // have been a break): a visit that ends here is a touch
+        // clear of the zone, on the side price came from (a candle clear on the
+        // other side closed beyond the zone, so it was a break): a visit that
+        // ends here is a touch
         if (z.inVisit) {
             if (!z.credited) z.events.push({ kind: "touch", pts: TOUCH_POINTS, sess: c.sess, no: c.no, start: z.visitStart, end: c.no });
             z.inVisit = false;
@@ -400,10 +416,18 @@ class SRZones {
                 if (gap > 0 && (this.barDur === null || gap < this.barDur)) this.barDur = gap;
             }
             const candleMs = candleLength(this.barDur);
-            if (candleMs !== this.candleMs) this.reset(candleMs);
+            const breakMs = candleMs === null ? null : breakLength(this.barDur);
+            if (candleMs !== this.candleMs || breakMs !== this.breakMs) this.reset(candleMs, breakMs);
             if (candleMs !== null) {
-                if (this.pend) this.addBar(this.pend);
-                // the first bar of a new candle closes the one before it
+                if (this.pend) {
+                    this.addBar(this.pend);
+                    this.lastBar = { key: candleKey(this.pend.ms, breakMs), close: this.pend.close };
+                }
+                // The first bar of a new candle closes the one before it. Breaks
+                // first: at the top of the hour both candles close together.
+                if (this.lastBar && this.lastBar.key !== candleKey(ms, breakMs)) {
+                    this.checkBreaks(this.lastBar.close);
+                }
                 if (this.candle && this.candle.key !== candleKey(ms, candleMs)) {
                     this.finishCandle(this.candle);
                     this.candle = null;
@@ -422,7 +446,7 @@ class SRZones {
         // Which zones to draw is decided from finished candles only (the last
         // hourly close, and each zone's side as of its last break), so the set
         // stays the same between candle closes instead of changing with every
-        // tick. Only colours and letters follow the live price.
+        // tick. Only colours follow the live price.
         const ranges = this.sessions.slice(-RANGE_SESSIONS).map((s) => s.high - s.low);
         const reach = ranges.length ? REACH_RANGES * ranges.reduce((a, b) => a + b, 0) / ranges.length : Infinity;
         const maxPerSide = Math.max(0, Math.round(num(props.maxPerSide, 3)));
@@ -446,7 +470,7 @@ class SRZones {
         const offset = num(props.labelOffset, 20);
         const right = op(du(idx), "+", px(RIGHT_EDGE_PX));
         for (const z of picked) {
-            // R or S changes only when an hourly candle closes through the zone.
+            // R or S changes only when a 15-minute candle closes through the zone.
             // Grey while price is in the zone, or past it without that close.
             const letter = z.side === "below" ? "R" : "S";
             const testing = letter === "R" ? close >= z.lo : close <= z.hi;
